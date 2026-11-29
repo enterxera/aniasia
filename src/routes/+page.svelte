@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { 
@@ -8,6 +8,7 @@
 		fetchTopRatedAniList, 
 		fetchByGenreAniList,
 		fetchWeeklyScheduleAniList,
+		fetchRecentlyAiredAniList,
 		searchAniList, 
 		type AniListMedia,
 		type AiringScheduleItem 
@@ -67,17 +68,26 @@
 		try {
 			const res = await fetch(`/api/animeschedule?type=${type}`);
 			const data = await res.json();
-			if (!res.ok) {
-				scheduleError = data?.error || `AnimeSchedule API returned ${res.status}`;
-				scheduleItems = [];
+			if (res.ok && Array.isArray(data)) {
+				scheduleItems = data;
 				return;
 			}
-			if (Array.isArray(data)) {
-				scheduleItems = data;
-			} else {
-				scheduleError = data?.error || 'Unexpected response from AnimeSchedule API';
-				scheduleItems = [];
+			// Fallback to AniList weekly schedule if AnimeSchedule API token is not set
+			const alWeek = await fetchWeeklyScheduleAniList();
+			if (alWeek.length > 0) {
+				scheduleItems = alWeek.map((item) => ({
+					title: item.media.title.english || item.media.title.romaji,
+					english: item.media.title.english || undefined,
+					romaji: item.media.title.romaji || undefined,
+					episodeNumber: item.episode,
+					episodeDate: new Date(item.airingAt * 1000).toISOString(),
+					imageVersionRoute: item.media.coverImage?.extraLarge || item.media.coverImage?.large || undefined,
+					airType: type
+				}));
+				return;
 			}
+			scheduleError = data?.error || `AnimeSchedule API returned ${res.status}`;
+			scheduleItems = [];
 		} catch (e: any) {
 			scheduleError = e?.message || 'Failed to connect to AnimeSchedule API';
 			scheduleItems = [];
@@ -92,6 +102,22 @@
 	let searchInputRef = $state<HTMLInputElement | null>(null);
 
 	// Catalog Data Sets
+	interface HomeNewReleaseItem {
+		id: string;
+		anilistId: number | null;
+		malId: number | null;
+		title: string;
+		romaji: string | null;
+		episode: number;
+		airType: 'SUB' | 'DUB';
+		publishedAt: string;
+		poster: string;
+		score: number | null;
+		format: string | null;
+		slug: string;
+	}
+	let { data }: { data?: { newReleases?: HomeNewReleaseItem[]; newReleaseSources?: string[] } } = $props();
+	let newReleases = $state<HomeNewReleaseItem[]>(untrack(() => data?.newReleases || []));
 	let trendingAnime = $state<AniListMedia[]>([]);
 	let popularSeason = $state<AniListMedia[]>([]);
 	let topRated = $state<AniListMedia[]>([]);
@@ -101,6 +127,7 @@
 	let spotlightIndex = $state(0);
 	let isHeroHovered = $state(false);
 	let spotlightTimer: ReturnType<typeof setInterval> | null = null;
+	let touchStartX = 0;
 
 	function startAutoAdvance() {
 		if (spotlightTimer) clearInterval(spotlightTimer);
@@ -283,8 +310,49 @@
 		};
 	});
 
+	async function loadHomeNewReleases() {
+		try {
+			const res = await fetch('/api/new-releases', { signal: AbortSignal.timeout(7000) });
+			if (res.ok) {
+				const json = await res.json();
+				if (Array.isArray(json?.items) && json.items.length > 0) {
+					newReleases = json.items.slice(0, 12);
+					return;
+				}
+			}
+		} catch (_) {}
+
+		if (newReleases.length === 0) {
+			try {
+				const recent = await fetchRecentlyAiredAniList();
+				if (recent.length > 0) {
+					newReleases = recent.slice(0, 12).map((r: any) => {
+						const title = r.media.title.english || r.media.title.romaji;
+						const romaji = r.media.title.romaji || null;
+						return {
+							id: `al_${r.media.id}_${r.episode}`,
+							anilistId: r.media.id,
+							malId: r.media.idMal || null,
+							title,
+							romaji,
+							episode: r.episode,
+							airType: 'SUB',
+							publishedAt: new Date(r.airingAt * 1000).toISOString(),
+							poster: r.media.coverImage?.extraLarge || r.media.coverImage?.large || '/logo-transparent.png',
+							score: r.media.averageScore || null,
+							format: r.media.format || 'TV',
+							slug: (romaji || title || 'anime').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || 'anime'
+						};
+					});
+				}
+			} catch (_) {}
+		}
+	}
+
 	async function loadHomeData() {
 		isLoading = true;
+		loadHomeNewReleases();
+		loadAnimeSchedule('sub');
 		try {
 			const [trending, popular, top] = await Promise.all([
 				fetchTrendingAniList(1, 24),
@@ -299,7 +367,16 @@
 		} finally {
 			isLoading = false;
 		}
-		loadAnimeSchedule('sub');
+	}
+
+	function formatReleaseAgo(iso: string): string {
+		const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+		if (diffSec < 60) return `${diffSec}s ago`;
+		const mins = Math.floor(diffSec / 60);
+		if (mins < 60) return `${mins}m ago`;
+		const hrs = Math.floor(mins / 60);
+		if (hrs < 24) return `${hrs}h ago`;
+		return `${Math.floor(hrs / 24)}d ago`;
 	}
 
 	function loadWatchHistory() {
@@ -360,12 +437,18 @@
 
 	function openAnimeInfo(anime: AniListMedia) {
 		const slugName = toSlug(anime.title.romaji || anime.title.english || 'anime');
-		goto(`/anime/${slugName}`);
+		const params = new URLSearchParams();
+		if (anime.id) params.set('id', String(anime.id));
+		if (anime.idMal) params.set('malId', String(anime.idMal));
+		goto(`/anime/${slugName}?${params.toString()}`);
 	}
 
 	async function openAnime(anime: AniListMedia, epNumber = 1) {
 		const slugName = toSlug(anime.title.romaji || anime.title.english || 'anime');
-		goto(`/watch/${slugName}?ep=${epNumber}`);
+		const params = new URLSearchParams({ ep: String(epNumber) });
+		if (anime.id) params.set('id', String(anime.id));
+		if (anime.idMal) params.set('malId', String(anime.idMal));
+		goto(`/watch/${slugName}?${params.toString()}`);
 	}
 
 	function closeWatch() {
@@ -422,8 +505,16 @@
 		currentEpisodeStill = epMeta?.stillUrl || null;
 
 		try {
-			const malId = selectedAnime.idMal || selectedAnime.id;
-			const res = await fetch(`/api/stream?id=${malId}&ep=${ep}`);
+			let malId = selectedAnime.idMal || null;
+			if (!malId) {
+				const title = selectedAnime.title.english || selectedAnime.title.romaji;
+				const mRes = await fetch(`/api/resolve-mal?aniId=${selectedAnime.id}&title=${encodeURIComponent(title)}`).catch(() => null);
+				if (mRes?.ok) {
+					const mData = await mRes.json();
+					if (mData?.malId) malId = mData.malId;
+				}
+			}
+			const res = await fetch(`/api/stream?id=${malId || selectedAnime.id}&ep=${ep}`);
 			if (res.ok) {
 				const data = await res.json();
 				if (data.streams && data.streams.length > 0) {
@@ -871,6 +962,77 @@
 						</button>
 					</div>
 				{/if}
+			</section>
+		{/if}
+
+		{#if activeTab === 'home' && newReleases.length > 0}
+			<!-- NEW RELEASES (ANIMESCHEDULE + ANILIST WITH MAL ID) -->
+			<section class="space-y-4">
+				<div class="flex items-center justify-between">
+					<div class="flex items-center gap-2">
+						<div class="w-1 h-5 bg-emerald-400 rounded-full"></div>
+						<h2 class="text-xl font-bold text-white tracking-tight">New Releases</h2>
+						<span class="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-bold">
+							<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+							AnimeSchedule • AniList
+						</span>
+					</div>
+					<a href="/latest" class="text-xs font-bold text-[#a78bfa] hover:text-white transition">View All &rarr;</a>
+				</div>
+
+				<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+					{#each newReleases as rel (rel.id)}
+						{@const href = `/watch/${rel.slug}?ep=${rel.episode}${rel.anilistId ? `&id=${rel.anilistId}` : ''}${rel.malId ? `&malId=${rel.malId}` : ''}`}
+						<a
+							href={href}
+							class="miruro-card group flex flex-col text-left focus:outline-none focus:ring-2 focus:ring-[#7c3aed]/50">
+							<div class="relative pt-[142%] bg-[#12131a] overflow-hidden">
+								<img
+									src={rel.poster}
+									alt={rel.title}
+									loading="lazy"
+									class="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition duration-300"
+								/>
+								<div class="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-transparent opacity-80 group-hover:opacity-60 transition"></div>
+
+								<div class="absolute top-2 left-2 bg-black/80 backdrop-blur text-emerald-300 text-[10px] font-mono font-bold px-1.5 py-0.5 rounded border border-emerald-500/30">
+									{formatReleaseAgo(rel.publishedAt)}
+								</div>
+
+								{#if rel.score}
+									<div class="absolute top-2 right-2 bg-black/80 backdrop-blur text-amber-300 text-[10px] font-bold px-1.5 py-0.5 rounded border border-amber-400/20">
+										★ {(rel.score / 10).toFixed(1)}
+									</div>
+								{/if}
+
+								<div class="absolute bottom-2 left-2 right-2 flex items-center justify-between gap-1">
+									<div class="flex items-center gap-1">
+										<span class="text-[10px] font-bold px-1.5 py-0.5 rounded {rel.airType === 'DUB' ? 'bg-blue-500/85' : 'bg-emerald-500/85'} text-white backdrop-blur">
+											{rel.airType}
+										</span>
+										<span class="text-[10px] font-mono font-black px-1.5 py-0.5 rounded bg-[#7c3aed]/90 text-white backdrop-blur">
+											EP {rel.episode}
+										</span>
+									</div>
+								</div>
+							</div>
+
+							<div class="p-3 flex-1 flex flex-col justify-between">
+								<h3 class="font-bold text-white text-xs line-clamp-2 group-hover:text-[#a78bfa] transition" title={rel.title}>
+									{rel.title}
+								</h3>
+								<div class="text-[10px] text-zinc-400 font-mono mt-1.5 flex items-center justify-between gap-1">
+									<span class="truncate">{rel.format || 'TV'}</span>
+									{#if rel.malId}
+										<span class="text-[#c4b5fd] shrink-0">MAL #{rel.malId}</span>
+									{:else if rel.anilistId}
+										<span class="text-zinc-500 shrink-0">AL #{rel.anilistId}</span>
+									{/if}
+								</div>
+							</div>
+						</a>
+					{/each}
+				</div>
 			</section>
 		{/if}
 

@@ -1,5 +1,5 @@
 import type { RequestHandler } from '@sveltejs/kit';
-import { env } from 'cloudflare:workers';
+import { env } from '$env/dynamic/private';
 
 const ANIMESCHEDULE_API_BASE = 'https://animeschedule.net/api/v3';
 

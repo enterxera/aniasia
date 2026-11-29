@@ -36,9 +36,7 @@ export async function getMergedMapping(): Promise<Record<number, MappedAnime>> {
 
 	try {
 		const res = await fetch(`${BASE_RAW}/anime_merged.json`, {
-			headers: { 'User-Agent': 'AniAsia-Worker' },
-			// @ts-ignore Cloudflare Workers edge cache for 6 hours
-			cf: { cacheTtl: 21600, cacheEverything: true }
+			headers: { 'User-Agent': 'AniAsia-Worker' }
 		});
 		if (!res.ok) return mergedCache || {};
 
@@ -84,9 +82,7 @@ export async function getFullSeasonMapping(): Promise<Record<number, MappedAnime
 
 	try {
 		const res = await fetch(`${BASE_RAW}/anime-list-full.json`, {
-			headers: { 'User-Agent': 'AniAsia-Worker' },
-			// @ts-ignore Cloudflare Workers edge cache for 6 hours
-			cf: { cacheTtl: 21600, cacheEverything: true }
+			headers: { 'User-Agent': 'AniAsia-Worker' }
 		});
 		if (!res.ok) return fullSeasonCache || {};
 
@@ -157,9 +153,7 @@ export async function getAniSkipData(): Promise<Record<string, { episodes?: Reco
 
 	try {
 		const res = await fetch(`${BASE_RAW}/aniskip_data.json`, {
-			headers: { 'User-Agent': 'AniAsia-Worker' },
-			// @ts-ignore Cloudflare Workers edge cache for 6 hours
-			cf: { cacheTtl: 21600, cacheEverything: true }
+			headers: { 'User-Agent': 'AniAsia-Worker' }
 		});
 		if (!res.ok) return aniSkipCache || {};
 

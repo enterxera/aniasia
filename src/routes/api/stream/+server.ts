@@ -1,5 +1,5 @@
 import type { RequestHandler } from '@sveltejs/kit';
-import { env } from 'cloudflare:workers';
+import { env } from '$env/dynamic/private';
 
 export const GET: RequestHandler = async ({ url, fetch }) => {
 	const streamApiBase = (env as Record<string, string | undefined>).STREAM_API_BASE;

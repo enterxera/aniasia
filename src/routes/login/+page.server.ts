@@ -1,5 +1,5 @@
 import type { PageServerLoad } from './$types';
-import { env } from 'cloudflare:workers';
+import { env } from '$env/dynamic/private';
 
 export const load: PageServerLoad = async () => {
 	const e = env as Record<string, string | undefined>;

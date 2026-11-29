@@ -99,6 +99,7 @@ export interface AniListMedia {
   season?: string | null;
   seasonYear?: number | null;
   genres: string[];
+  isAdult?: boolean;
   averageScore: number | null;
   description: string | null;
   studios?: {
@@ -155,6 +156,7 @@ const MEDIA_FRAGMENT = `
   season
   seasonYear
   genres
+  isAdult
   averageScore
   description
   studios {
@@ -255,6 +257,61 @@ export async function fetchFranchiseMedia(franchiseTitle: string): Promise<AniLi
 }
 
 
+export async function fetchAniListById(id: number): Promise<AniListMedia | null> {
+  if (!id || isNaN(id)) return null;
+  const cacheKey = `anilist_media_${id}`;
+  const hit = getCached<AniListMedia>(cacheKey, 15 * 60 * 1000);
+  if (hit) return hit;
+
+  const existing = inFlight.get(cacheKey);
+  if (existing) return existing as Promise<AniListMedia | null>;
+
+  const query = `
+    query ($id: Int) {
+      Media(id: $id, type: ANIME) {
+        ${MEDIA_FRAGMENT}
+        relations {
+          edges {
+            relationType
+            node {
+              ${MEDIA_FRAGMENT}
+            }
+          }
+        }
+        recommendations (perPage: 8) {
+          nodes {
+            mediaRecommendation {
+              ${MEDIA_FRAGMENT}
+            }
+          }
+        }
+      }
+    }
+  `;
+
+  const req = (async () => {
+    try {
+      const res = await fetch(ANILIST_GRAPHQL_ENDPOINT, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ query, variables: { id } })
+      });
+      if (!res.ok) return null;
+      const json = await res.json();
+      const media = (json?.data?.Media || null) as AniListMedia | null;
+      if (media) setCached(cacheKey, media);
+      return media;
+    } catch {
+      return null;
+    } finally {
+      inFlight.delete(cacheKey);
+    }
+  })();
+
+  inFlight.set(cacheKey, req);
+  return req;
+}
+
 export interface AiringScheduleItem {
   id: number;
   airingAt: number;
@@ -263,7 +320,6 @@ export interface AiringScheduleItem {
 }
 
 export async function fetchWeeklyScheduleAniList(): Promise<AiringScheduleItem[]> {
-  const nowSec = Math.floor(Date.now() / 1000);
   const startOfToday = new Date();
   startOfToday.setHours(0, 0, 0, 0);
   const startSec = Math.floor(startOfToday.getTime() / 1000);
@@ -296,15 +352,10 @@ export async function fetchWeeklyScheduleAniList(): Promise<AiringScheduleItem[]
 
   try {
     const cacheKey = `anilist_schedule_week_${startOfToday.toISOString().slice(0, 10)}`;
-    const mem = memCache.get(cacheKey);
-    if (mem && Date.now() < mem.exp) return mem.data as AiringScheduleItem[];
-    const stored = getStorageCache<AiringScheduleItem[]>(cacheKey);
-    if (stored) {
-      memCache.set(cacheKey, { data: stored, exp: Date.now() + 15 * 60 * 1000 });
-      return stored;
-    }
+    const hit = getCached<AiringScheduleItem[]>(cacheKey, 15 * 60 * 1000);
+    if (hit) return hit;
 
-    const res = await fetch(ANILIST_ENDPOINT, {
+    const res = await fetch(ANILIST_GRAPHQL_ENDPOINT, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({ query, variables: { start: startSec, end: endSec } })
@@ -314,8 +365,7 @@ export async function fetchWeeklyScheduleAniList(): Promise<AiringScheduleItem[]
     const list1: AiringScheduleItem[] = json?.data?.p1?.airingSchedules || [];
     const list2: AiringScheduleItem[] = json?.data?.p2?.airingSchedules || [];
     const combined = [...list1, ...list2].filter(item => item?.media && !item.media.isAdult);
-    memCache.set(cacheKey, { data: combined, exp: Date.now() + 15 * 60 * 1000 });
-    setStorageCache(cacheKey, combined, 15 * 60 * 1000);
+    if (combined.length > 0) setCached(cacheKey, combined);
     return combined;
   } catch {
     return [];
@@ -337,7 +387,7 @@ export async function fetchByGenreAniList(genre: string, page = 1, perPage = 24)
 
 export async function fetchRecentlyAiredAniList(): Promise<AiringScheduleItem[]> {
   const nowSec = Math.floor(Date.now() / 1000);
-  const startSec = nowSec - 4 * 86400;
+  const startSec = nowSec - 5 * 86400;
   const query = `
     query ($start: Int, $end: Int) {
       Page(page: 1, perPage: 50) {
@@ -354,18 +404,49 @@ export async function fetchRecentlyAiredAniList(): Promise<AiringScheduleItem[]>
   `;
   try {
     const cacheKey = `anilist_recently_aired_${Math.floor(nowSec / 600)}`;
-    const mem = memCache.get(cacheKey);
-    if (mem && Date.now() < mem.exp) return mem.data as AiringScheduleItem[];
-    const res = await fetch(ANILIST_ENDPOINT, {
+    const hit = getCached<AiringScheduleItem[]>(cacheKey, 10 * 60 * 1000);
+    if (hit && hit.length > 0) return hit;
+
+    const res = await fetch(ANILIST_GRAPHQL_ENDPOINT, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ query, variables: { start: startSec, end: nowSec } })
+      body: JSON.stringify({ query, variables: { start: startSec, end: nowSec } }),
+      signal: AbortSignal.timeout(5000)
     });
-    if (!res.ok) return [];
-    const json = await res.json();
-    const list: AiringScheduleItem[] = (json?.data?.Page?.airingSchedules || []).filter((i: any) => i?.media && !i.media.isAdult);
-    memCache.set(cacheKey, { data: list, exp: Date.now() + 10 * 60 * 1000 });
-    return list;
+    if (res.ok) {
+      const json = await res.json();
+      const list: AiringScheduleItem[] = (json?.data?.Page?.airingSchedules || []).filter((i: any) => i?.media && !i.media.isAdult);
+      if (list.length > 0) {
+        setCached(cacheKey, list);
+        return list;
+      }
+    }
+
+    const fallbackQuery = `
+      query {
+        Page(page: 1, perPage: 50) {
+          airingSchedules(notYetAired: false, sort: TIME_DESC) {
+            id
+            airingAt
+            episode
+            media {
+              ${MEDIA_FRAGMENT}
+            }
+          }
+        }
+      }
+    `;
+    const fbRes = await fetch(ANILIST_GRAPHQL_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ query: fallbackQuery }),
+      signal: AbortSignal.timeout(5000)
+    });
+    if (!fbRes.ok) return [];
+    const fbJson = await fbRes.json();
+    const fbList: AiringScheduleItem[] = (fbJson?.data?.Page?.airingSchedules || []).filter((i: any) => i?.media && !i.media.isAdult);
+    if (fbList.length > 0) setCached(cacheKey, fbList);
+    return fbList;
   } catch {
     return [];
   }

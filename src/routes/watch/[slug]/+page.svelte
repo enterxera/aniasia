@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import { searchAniList, fetchFranchiseMedia, type AniListMedia } from '#lib/anilist';
-	import { getStaticAniSkip } from '#lib/animeStatic';
+	import { searchAniList, fetchAniListById, fetchFranchiseMedia, type AniListMedia } from '#lib/anilist';
+	import { getStaticAniSkip, getStaticAnimeMeta } from '#lib/animeStatic';
 	import { syncEpisodeToAniList } from '#lib/anilistAuth.svelte';
 	import VideoPlayer from '#lib/components/VideoPlayer.svelte';
 
@@ -54,6 +54,7 @@
 
 	// Real Anime Data from AniList & TMDb
 	let anime = $state<AniListMedia | null>(null);
+	let resolvedMalId = $state<number | null>(null);
 	let isLoading = $state(true);
 
 	// Franchise Seasons Grid (100% Miruro layout with Parts, Years, CURRENT badge)
@@ -267,13 +268,50 @@
 			.replace(/(^-|-$)/g, '');
 	}
 
+	async function resolveMalIdForAnime(target: AniListMedia, urlMalId = 0): Promise<number | null> {
+		if (target.idMal && target.idMal > 0) return target.idMal;
+		if (urlMalId > 0) return urlMalId;
+		try {
+			const staticMeta = await getStaticAnimeMeta(target.id);
+			if (staticMeta?.malId) return Number(staticMeta.malId);
+		} catch {}
+		try {
+			const titleQ = target.title.english || target.title.romaji;
+			const res = await fetch(
+				`/api/resolve-mal?aniId=${target.id}&title=${encodeURIComponent(titleQ)}&romaji=${encodeURIComponent(target.title.romaji || '')}`
+			);
+			if (res.ok) {
+				const data = await res.json();
+				if (data?.malId) return Number(data.malId);
+			}
+		} catch {}
+		return null;
+	}
+
 	async function loadAnime(targetSlug: string) {
 		isLoading = true;
 		try {
-			const cleanQuery = targetSlug.replace(/[-_]/g, ' ').trim();
-			const results = await searchAniList(cleanQuery);
-			if (results.length > 0) {
-				anime = results[0];
+			const targetId = parseInt(page.url.searchParams.get('id') || '0', 10);
+			const urlMalId = parseInt(page.url.searchParams.get('malId') || '0', 10);
+			let matched: AniListMedia | null = null;
+
+			if (targetId > 0) {
+				matched = await fetchAniListById(targetId);
+			}
+			if (!matched) {
+				const cleanQuery = targetSlug.replace(/[-_]/g, ' ').trim();
+				const results = await searchAniList(cleanQuery);
+				if (results.length > 0) {
+					matched =
+						(targetId ? results.find((a) => a.id === targetId) : null) ||
+						results.find((a) => toSlug(a.title.romaji || '') === targetSlug || toSlug(a.title.english || '') === targetSlug) ||
+						results[0];
+				}
+			}
+
+			if (matched) {
+				anime = matched;
+				resolvedMalId = matched.idMal || (urlMalId > 0 ? urlMalId : null) || (await resolveMalIdForAnime(matched, urlMalId));
 				loadEpProgress(anime.id);
 				try {
 					const savedComments = localStorage.getItem(`aniasia_comments_${anime.id}`);
@@ -338,6 +376,7 @@
 		if (anime?.id === season.id) return;
 		
 		anime = season.media;
+		resolvedMalId = season.media.idMal || (await resolveMalIdForAnime(season.media));
 		franchiseSeasons = franchiseSeasons.map(s => ({
 			...s,
 			active: s.id === season.id
@@ -346,6 +385,9 @@
 		const newUrl = new URL(window.location.href);
 		newUrl.pathname = `/watch/${season.slug}`;
 		newUrl.searchParams.set('ep', '1');
+		newUrl.searchParams.set('id', String(season.id));
+		if (resolvedMalId) newUrl.searchParams.set('malId', String(resolvedMalId));
+		else newUrl.searchParams.delete('malId');
 		window.history.pushState({}, '', newUrl.toString());
 
 		lastLoadedSlug = season.slug;
@@ -639,7 +681,10 @@
 		currentEpisodeAiredDate = epMeta?.airDate || null;
 
 		try {
-			const malId = anime.idMal || anime.id;
+			if (!resolvedMalId) {
+				resolvedMalId = await resolveMalIdForAnime(anime);
+			}
+			const malId = resolvedMalId || anime.idMal || anime.id;
 			const res = await fetch(`/api/stream?id=${malId}&ep=${ep}`);
 			if (res.ok) {
 				const data = await res.json();

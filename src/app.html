@@ -2,6 +2,27 @@
 <html lang="en">
 	<head>
 		<meta charset="utf-8" />
+		<script>
+			(function () {
+				try {
+					var desc = Object.getOwnPropertyDescriptor(window, 'fetch');
+					if (desc && desc.get && !desc.set && desc.configurable) {
+						var origGet = desc.get;
+						var customFetch = null;
+						Object.defineProperty(window, 'fetch', {
+							configurable: true,
+							enumerable: desc.enumerable !== false,
+							get: function () {
+								return customFetch || origGet.call(window);
+							},
+							set: function (fn) {
+								customFetch = fn;
+							}
+						});
+					}
+				} catch (_) {}
+			})();
+		</script>
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="text-scale" content="scale" />
 		<link rel="icon" type="image/x-icon" href="/favicon.ico" />

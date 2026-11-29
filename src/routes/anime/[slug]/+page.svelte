@@ -1,10 +1,12 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
-	import { searchAniList, fetchFranchiseMedia, type AniListMedia } from '#lib/anilist';
+	import { searchAniList, fetchAniListById, fetchFranchiseMedia, type AniListMedia } from '#lib/anilist';
+	import { getStaticAnimeMeta } from '#lib/animeStatic';
 
 	let slug = $derived(page.params.slug);
 	let anime = $state<AniListMedia | null>(null);
+	let resolvedMalId = $state<number | null>(null);
 	let isLoading = $state(true);
 	let tmdbEpMap = $state<Record<number, { name?: string; thumbUrl?: string | null; airDate?: string | null }>>({});
 	let isBatchLoading = $state(false);
@@ -247,16 +249,42 @@
 		epSearch = '';
 
 		try {
-			const query = currentSlug.replace(/-/g, ' ').trim();
-			const results = await searchAniList(query);
-			if (!results || results.length === 0) return;
-
 			const targetId = parseInt(page.url.searchParams.get('id') || '0', 10);
-			const best =
-				(targetId ? results.find((a) => a.id === targetId) : null) ||
-				results.find((a) => toSlug(a.title.romaji || '') === currentSlug || toSlug(a.title.english || '') === currentSlug) ||
-				results[0];
+			const urlMalId = parseInt(page.url.searchParams.get('malId') || '0', 10);
+			let best: AniListMedia | null = null;
+
+			if (targetId > 0) {
+				best = await fetchAniListById(targetId);
+			}
+			if (!best) {
+				const query = currentSlug.replace(/-/g, ' ').trim();
+				const results = await searchAniList(query);
+				if (!results || results.length === 0) return;
+				best =
+					(targetId ? results.find((a) => a.id === targetId) : null) ||
+					results.find((a) => toSlug(a.title.romaji || '') === currentSlug || toSlug(a.title.english || '') === currentSlug) ||
+					results[0];
+			}
 			anime = best;
+			resolvedMalId = best.idMal || (urlMalId > 0 ? urlMalId : null);
+
+			if (!resolvedMalId && best) {
+				(async () => {
+					const staticMeta = await getStaticAnimeMeta(best.id).catch(() => null);
+					if (staticMeta?.malId) {
+						resolvedMalId = Number(staticMeta.malId);
+						return;
+					}
+					const titleQ = best.title.english || best.title.romaji;
+					const res = await fetch(
+						`/api/resolve-mal?aniId=${best.id}&title=${encodeURIComponent(titleQ)}&romaji=${encodeURIComponent(best.title.romaji || '')}`
+					).catch(() => null);
+					if (res?.ok) {
+						const data = await res.json();
+						if (data?.malId) resolvedMalId = Number(data.malId);
+					}
+				})();
+			}
 
 			try {
 				const wl = JSON.parse(localStorage.getItem('aniasia_watchlist') || '[]');
@@ -447,7 +475,7 @@
 						{#if totalEpisodes > 0}
 							<button
 								type="button"
-								onclick={() => goto(`/watch/${slug}?ep=${resumeEp}`)}
+								onclick={() => goto(`/watch/${slug}?ep=${resumeEp}&id=${anime!.id}${resolvedMalId ? `&malId=${resolvedMalId}` : ''}`)}
 								class="px-6 py-3 rounded-xl bg-[#7c3aed] hover:bg-[#6d28d9] text-white font-bold text-xs sm:text-sm whitespace-nowrap transition flex items-center gap-2 shadow-[0_0_25px_rgba(124,58,237,0.45)] cursor-pointer">
 								<svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
 								<span>{resumeEp > 1 ? `Continue Episode ${resumeEp}` : 'Watch Episode 1'}</span>
@@ -540,9 +568,9 @@
 							<a href="https://anilist.co/anime/{anime.id}" target="_blank" rel="noreferrer" class="px-3.5 py-1.5 rounded-lg bg-[#14161f] hover:bg-[#1c1f2c] border border-[#242838] text-[11px] font-black text-zinc-200 transition">
 								AL
 							</a>
-							{#if anime.idMal}
-								<a href="https://myanimelist.net/anime/{anime.idMal}" target="_blank" rel="noreferrer" class="px-3.5 py-1.5 rounded-lg bg-[#14161f] hover:bg-[#1c1f2c] border border-[#242838] text-[11px] font-black text-zinc-200 transition">
-									MAL
+							{#if resolvedMalId || anime.idMal}
+								<a href="https://myanimelist.net/anime/{resolvedMalId || anime.idMal}" target="_blank" rel="noreferrer" class="px-3.5 py-1.5 rounded-lg bg-[#14161f] hover:bg-[#1c1f2c] border border-[#242838] text-[11px] font-black text-zinc-200 transition">
+									MAL #{resolvedMalId || anime.idMal}
 								</a>
 							{/if}
 						</div>
@@ -654,7 +682,7 @@
 							{@const prog = epProgressMap[epNum]}
 							<button
 								type="button"
-								onclick={() => goto(`/watch/${slug}?ep=${epNum}`)}
+								onclick={() => goto(`/watch/${slug}?ep=${epNum}&id=${anime!.id}${resolvedMalId ? `&malId=${resolvedMalId}` : ''}`)}
 								class="group rounded-xl overflow-hidden bg-[#12131a] hover:bg-[#1a1c26] border border-white/10 hover:border-[#7c3aed]/50 text-left transition cursor-pointer flex flex-col">
 								<div class="relative aspect-video bg-[#0a0b10] overflow-hidden">
 									{#if epMeta?.thumbUrl}

@@ -103,9 +103,7 @@ export const GET: RequestHandler = async () => {
 			headers: {
 				'User-Agent': 'Mozilla/5.0 (compatible; AniAsia/1.0)',
 				Accept: 'application/rss+xml, application/xml, text/xml'
-			},
-			// @ts-ignore Cloudflare edge cache 10 mins
-			cf: { cacheTtl: 600, cacheEverything: true }
+			}
 		});
 
 		if (res.ok) {

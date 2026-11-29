@@ -1,5 +1,5 @@
 import type { RequestHandler } from '@sveltejs/kit';
-import { env } from 'cloudflare:workers';
+import { env } from '$env/dynamic/private';
 import { getResolvedMapping } from '#lib/server/resources.js';
 
 const RESOURCES_CLIX_URL = 'https://raw.githubusercontent.com/clix-owner/Resources-Clix/main/anime_merged.json';
