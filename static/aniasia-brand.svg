@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 64" fill="none" class="h-10 w-auto">
+  <!-- Glowing Defs -->
+  <defs>
+    <linearGradient id="c-orange" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FF6B00"/>
+      <stop offset="50%" stop-color="#F47521"/>
+      <stop offset="100%" stop-color="#E03A12"/>
+    </linearGradient>
+    <linearGradient id="c-red" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FF334B"/>
+      <stop offset="100%" stop-color="#DD0021"/>
+    </linearGradient>
+    <filter id="glow-c" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="3" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Crunchyroll-style Dynamic Orbital Eye Mark -->
+  <g transform="translate(10, 6)">
+    <!-- Outer Crescent -->
+    <path d="M 26 2 A 24 24 0 1 0 49 32 A 19 19 0 0 1 24 10 A 18 18 0 0 1 26 2 Z" fill="url(#c-orange)" filter="url(#glow-c)" />
+    <!-- Inner Radiant Pupil / Katana Shard -->
+    <circle cx="33" cy="27" r="7" fill="url(#c-orange)" filter="url(#glow-c)" />
+    <path d="M 27 18 L 39 36" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round" opacity="0.9" />
+  </g>
+
+  <!-- Typography: ANI ASIA -->
+  <g transform="translate(74, 43)">
+    <!-- ANI -->
+    <text x="0" y="0" font-family="'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif" font-weight="900" font-size="28" fill="#FFFFFF" letter-spacing="0.5">ANI</text>
+    <!-- ASIA with Crunchyroll Orange & Red accent -->
+    <text x="56" y="0" font-family="'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif" font-weight="900" font-size="28" fill="url(#c-orange)" letter-spacing="0.5">ASIA</text>
+    <!-- Subtitle pill like Crunchyroll / Premium -->
+    <rect x="135" y="-18" width="58" height="18" rx="4" fill="#F47521" fill-opacity="0.15" stroke="#F47521" stroke-opacity="0.4" stroke-width="1"/>
+    <text x="141" y="-5" font-family="monospace" font-weight="800" font-size="9" fill="#FF8438" letter-spacing="0.8">ANIME</text>
+  </g>
+</svg>

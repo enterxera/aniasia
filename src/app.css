@@ -1,0 +1,67 @@
+@import "tailwindcss";
+
+:root {
+  --miruro-bg: #0f1015;
+  --miruro-surface: #16181f;
+  --miruro-card: #181a24;
+  --miruro-card-hover: #222533;
+  --miruro-accent: #7c3aed;
+  --miruro-accent-hover: #6d28d9;
+  --miruro-text: #f3f4f6;
+  --miruro-muted: #9ca3af;
+  --miruro-sub: #10b981;
+  --miruro-dub: #3b82f6;
+}
+
+/* 60-120FPS Butter Smooth Rendering */
+html {
+  scroll-behavior: smooth;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  background-color: var(--miruro-bg);
+  color: var(--miruro-text);
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  overflow-x: hidden;
+  min-height: 100vh;
+}
+
+/* Miruro Glass & Surfaces */
+.miruro-header {
+  background: rgba(15, 16, 21, 0.85);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.miruro-card {
+  background: var(--miruro-card);
+  border-radius: 12px;
+  overflow: hidden;
+  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.22s ease, border-color 0.22s ease;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.miruro-card:hover {
+  transform: translateY(-5px);
+  border-color: rgba(124, 58, 237, 0.45);
+  box-shadow: 0 12px 30px -8px rgba(0, 0, 0, 0.65), 0 0 20px -3px rgba(124, 58, 237, 0.25);
+}
+
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #0f1015;
+}
+::-webkit-scrollbar-thumb {
+  background: #272a38;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--miruro-accent);
+}
